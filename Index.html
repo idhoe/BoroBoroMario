@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Petualangan Kuliner Nusantara - Game Edukasi PKWU</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            margin: 0;
+            background-color: #222;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            color: white;
+            font-family: 'Courier New', Courier, monospace;
+            overflow: hidden;
+            touch-action: none;
+        }
+        #game-container {
+            position: relative;
+            box-shadow: 0 0 50px rgba(0,0,0,0.5);
+            border: 4px solid #444;
+            background: #87CEEB; /* Sky Blue */
+            width: 800px;
+            height: 450px;
+            max-width: 95vw;
+            max-height: 80vh;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        .ui-layer {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            pointer-events: none;
+            width: calc(100% - 20px);
+            display: flex;
+            justify-content: space-between;
+            font-size: 18px;
+            text-shadow: 2px 2px 0 #000;
+            z-index: 10;
+        }
+        #message-box {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.95);
+            padding: 25px;
+            border-radius: 15px;
+            text-align: center;
+            border: 3px solid #fbbf24;
+            width: 85%;
+            max-width: 400px;
+            z-index: 100;
+        }
+        .btn {
+            background: #fbbf24;
+            color: black;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            margin-top: 15px;
+            font-weight: bold;
+            font-size: 1.1rem;
+            transition: all 0.2s;
+        }
+        .btn:hover { background: #f59e0b; transform: scale(1.05); }
+        
+        #mobile-controls {
+            position: fixed;
+            bottom: 20px;
+            width: 100%;
+            display: none;
+            justify-content: space-between;
+            padding: 0 30px;
+            pointer-events: none;
+            z-index: 50;
+        }
+        .control-btn {
+            width: 65px;
+            height: 65px;
+            background: rgba(255,255,255,0.4);
+            border: 2px solid white;
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 30px;
+            pointer-events: auto;
+            user-select: none;
+        }
+        #music-toggle {
+            position: absolute;
+            bottom: 10px;
+            right: 10px;
+            background: rgba(0,0,0,0.5);
+            color: white;
+            border: none;
+            padding: 5px 10px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 12px;
+            z-index: 20;
+            pointer-events: auto;
+        }
+        @media (max-width: 768px) {
+            #mobile-controls { display: flex; }
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div class="ui-layer">
+        <div>Skor: <span id="score-val">0</span></div>
+        <div>Lauk: <span id="item-val">0/5</span></div>
+    </div>
+    
+    <canvas id="gameCanvas"></canvas>
+    
+    <button id="music-toggle" onclick="toggleMusic()">🎵 Musik: Mati</button>
+    
+    <div id="message-box">
+        <h2 id="msg-title" class="text-2xl font-bold mb-2 text-yellow-400">Selamat Datang!</h2>
+        <p id="msg-content" class="mb-4">Kumpulkan 5 lauk khas daerah untuk menganalisis hidangan Nusantara!</p>
+        <button id="main-btn" class="btn" onclick="handleBtnClick()">Mulai Petualangan</button>
+    </div>
+</div>
+
+<div id="mobile-controls">
+    <div style="display: flex; gap: 15px;">
+        <div class="control-btn" id="btn-left">⬅️</div>
+        <div class="control-btn" id="btn-right">➡️</div>
+    </div>
+    <div class="control-btn" id="btn-jump">⬆️</div>
+</div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score-val');
+    const itemEl = document.getElementById('item-val');
+    const msgBox = document.getElementById('message-box');
+    const msgTitle = document.getElementById('msg-title');
+    const msgContent = document.getElementById('msg-content');
+    const mainBtn = document.getElementById('main-btn');
+    const musicToggle = document.getElementById('music-toggle');
+
+    // Audio Setup
+    const bgMusic = new Audio('https://github.com/idhoe/BoroBoro/raw/refs/heads/main/Level_One_Sprint.mp3');
+    bgMusic.loop = true;
+    let musicPlaying = false;
+
+    // Game State
+    let gameActive = false;
+    let score = 0;
+    let itemsCollected = 0;
+    let currentMode = 'start'; 
+    
+    const gravity = 0.6;
+    const friction = 0.8;
+    
+    function initCanvas() {
+        canvas.width = 800;
+        canvas.height = 450;
+    }
+    initCanvas();
+
+    const player = {
+        x: 50,
+        y: 200,
+        width: 32,
+        height: 48,
+        speed: 5,
+        velX: 0,
+        velY: 0,
+        jumping: false,
+        grounded: false,
+        draw() {
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(this.x, this.y + 10, this.width, this.height - 10);
+            ctx.fillStyle = '#2f3542';
+            ctx.fillRect(this.x, this.y + 35, this.width, 13);
+            ctx.fillStyle = '#ffdbac';
+            ctx.fillRect(this.x + 4, this.y, 24, 20);
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(this.x + 2, this.y - 10, 28, 12);
+        },
+        reset() {
+            this.x = 50;
+            this.y = 200;
+            this.velX = 0;
+            this.velY = 0;
+            this.jumping = false;
+            this.grounded = false;
+        }
+    };
+
+    const platforms = [
+        { x: 0, y: 410, width: 2500, height: 40 }, 
+        { x: 150, y: 330, width: 120, height: 20 },
+        { x: 350, y: 250, width: 120, height: 20 },
+        { x: 550, y: 300, width: 150, height: 20 },
+        { x: 800, y: 330, width: 200, height: 20 },
+        { x: 1100, y: 230, width: 150, height: 20 },
+        { x: 1350, y: 310, width: 200, height: 20 },
+        { x: 1650, y: 250, width: 150, height: 20 },
+    ];
+
+    const foodItems = [
+        { x: 180, y: 290, name: 'Rendang (Sumbar)', collected: false, emoji: '🍛' },
+        { x: 380, y: 210, name: 'Ayam Betutu (Bali)', collected: false, emoji: '🍗' },
+        { x: 600, y: 260, name: 'Gudeg (Yogya)', collected: false, emoji: '🍲' },
+        { x: 850, y: 290, name: 'Sate Madura (Jatim)', collected: false, emoji: '🍢' },
+        { x: 1680, y: 210, name: 'Pempek (Palembang)', collected: false, emoji: '🥟' }
+    ];
+
+    const enemies = [
+        { x: 450, y: 380, width: 30, height: 30, speed: 2, range: 100, startX: 450 },
+        { x: 900, y: 380, width: 30, height: 30, speed: 2.5, range: 150, startX: 900 },
+        { x: 1400, y: 380, width: 30, height: 30, speed: 3, range: 200, startX: 1400 }
+    ];
+
+    const keys = {};
+    window.addEventListener('keydown', e => {
+        keys[e.keyCode] = true;
+        if([32, 37, 38, 39, 40].indexOf(e.keyCode) > -1) e.preventDefault();
+    });
+    window.addEventListener('keyup', e => keys[e.keyCode] = false);
+
+    const setupMobile = () => {
+        const handle = (id, key) => {
+            const el = document.getElementById(id);
+            el.addEventListener('pointerdown', (e) => { e.preventDefault(); keys[key] = true; });
+            el.addEventListener('pointerup', (e) => { e.preventDefault(); keys[key] = false; });
+            el.addEventListener('pointerout', (e) => { e.preventDefault(); keys[key] = false; });
+        };
+        handle('btn-left', 37);
+        handle('btn-right', 39);
+        handle('btn-jump', 38);
+    };
+    setupMobile();
+
+    function toggleMusic() {
+        if (musicPlaying) {
+            bgMusic.pause();
+            musicToggle.innerText = "🎵 Musik: Mati";
+        } else {
+            bgMusic.play().catch(e => console.log("Interaksi user diperlukan untuk audio"));
+            musicToggle.innerText = "🎵 Musik: Nyala";
+        }
+        musicPlaying = !musicPlaying;
+    }
+
+    function update() {
+        if (!gameActive) return;
+
+        if (keys[38] || keys[32] || keys[87]) { 
+            if (!player.jumping && player.grounded) {
+                player.jumping = true;
+                player.grounded = false;
+                player.velY = -player.speed * 2.5;
+            }
+        }
+        if (keys[39] || keys[68]) { 
+            if (player.velX < player.speed) player.velX++;
+        }
+        if (keys[37] || keys[65]) { 
+            if (player.velX > -player.speed) player.velX--;
+        }
+
+        player.velX *= friction;
+        player.velY += gravity;
+        player.grounded = false;
+
+        for (let plat of platforms) {
+            if (player.x < plat.x + plat.width &&
+                player.x + player.width > plat.x &&
+                player.y < plat.y + plat.height &&
+                player.y + player.height > plat.y) {
+                
+                if (player.velY > 0 && player.y + player.height - player.velY <= plat.y) {
+                    player.grounded = true;
+                    player.jumping = false;
+                    player.y = plat.y - player.height;
+                    player.velY = 0;
+                } 
+                else if (player.x + player.width - player.velX <= plat.x) {
+                    player.x = plat.x - player.width;
+                    player.velX = 0;
+                }
+                else if (player.x - player.velX >= plat.x + plat.width) {
+                    player.x = plat.x + plat.width;
+                    player.velX = 0;
+                }
+            }
+        }
+
+        if (player.grounded) player.velY = 0;
+
+        player.x += player.velX;
+        player.y += player.velY;
+
+        if (player.y >= 450 - player.height) {
+            player.y = 450 - player.height;
+            player.jumping = false;
+            player.grounded = true;
+        }
+        if (player.x < 0) player.x = 0;
+
+        for (let en of enemies) {
+            en.x += en.speed;
+            if (en.x > en.startX + en.range || en.x < en.startX) en.speed = -en.speed;
+            
+            if (player.x < en.x + en.width && player.x + player.width > en.x &&
+                player.y < en.y + en.height && player.y + player.height > en.y) {
+                triggerGameOver("Wah, makanan terkontaminasi! Perhatikan higiene sanitasi.");
+            }
+        }
+
+        for (let item of foodItems) {
+            if (!item.collected && 
+                player.x < item.x + 25 && player.x + player.width > item.x &&
+                player.y < item.y + 25 && player.y + player.height > item.y) {
+                
+                item.collected = true;
+                itemsCollected++;
+                score += 100;
+                scoreEl.innerText = score;
+                itemEl.innerText = itemsCollected + "/5";
+                
+                if (itemsCollected === 5) {
+                    triggerWin();
+                } else {
+                    showItemInfo(item.name);
+                }
+            }
+        }
+    }
+
+    function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        const offsetX = player.x > canvas.width / 2 ? player.x - canvas.width / 2 : 0;
+        ctx.save();
+        ctx.translate(-offsetX, 0);
+
+        // Clouds
+        ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.arc(200, 100, 30, 0, Math.PI*2); ctx.fill();
+        ctx.beginPath(); ctx.arc(800, 80, 40, 0, Math.PI*2); ctx.fill();
+        ctx.beginPath(); ctx.arc(1500, 120, 35, 0, Math.PI*2); ctx.fill();
+
+        // Platforms
+        for (let plat of platforms) {
+            ctx.fillStyle = '#4a2c2a';
+            ctx.fillRect(plat.x, plat.y, plat.width, plat.height);
+            ctx.fillStyle = '#2ecc71';
+            ctx.fillRect(plat.x, plat.y, plat.width, 5);
+        }
+
+        // Items
+        for (let item of foodItems) {
+            if (!item.collected) {
+                ctx.font = '28px Arial';
+                ctx.fillText(item.emoji, item.x, item.y);
+            }
+        }
+
+        // Enemies
+        for (let en of enemies) {
+            ctx.fillStyle = '#8e44ad';
+            ctx.fillRect(en.x, en.y, en.width, en.height);
+            ctx.fillStyle = 'white';
+            ctx.fillRect(en.x+5, en.y+5, 5, 5); ctx.fillRect(en.x+20, en.y+5, 5, 5);
+        }
+
+        player.draw();
+        ctx.restore();
+    }
+
+    function gameLoop() {
+        update();
+        draw();
+        requestAnimationFrame(gameLoop);
+    }
+
+    function showItemInfo(name) {
+        gameActive = false;
+        currentMode = 'info';
+        msgTitle.innerText = "Item Ditemukan!";
+        msgTitle.className = "text-2xl font-bold mb-2 text-yellow-400";
+        msgContent.innerText = `Kamu mendapatkan ${name}. Analisislah karakteristik hidangan ini!`;
+        mainBtn.innerText = "Lanjut Masak";
+        msgBox.style.display = 'block';
+    }
+
+    function triggerGameOver(msg) {
+        gameActive = false;
+        currentMode = 'gameover';
+        msgTitle.innerText = "Game Over!";
+        msgTitle.className = "text-2xl font-bold mb-2 text-red-500";
+        msgContent.innerText = msg;
+        mainBtn.innerText = "Coba Lagi";
+        msgBox.style.display = 'block';
+    }
+
+    function triggerWin() {
+        gameActive = false;
+        currentMode = 'win';
+        msgTitle.innerText = "Misi Selesai!";
+        msgTitle.className = "text-2xl font-bold mb-2 text-green-400";
+        msgContent.innerText = `Hebat! Kamu mengumpulkan semua lauk dengan skor ${score}. Siap analisis bisnis?`;
+        mainBtn.innerText = "Main Lagi dari Awal";
+        msgBox.style.display = 'block';
+    }
+
+    function handleBtnClick() {
+        // Start music on first click if not playing
+        if (!musicPlaying) {
+            toggleMusic();
+        }
+
+        if (currentMode === 'win' || currentMode === 'gameover') {
+            resetGame();
+        } else {
+            closeMessage();
+        }
+    }
+
+    function resetGame() {
+        score = 0;
+        itemsCollected = 0;
+        scoreEl.innerText = "0";
+        itemEl.innerText = "0/5";
+        foodItems.forEach(item => item.collected = false);
+        player.reset();
+        currentMode = 'start';
+        closeMessage();
+    }
+
+    function closeMessage() {
+        msgBox.style.display = 'none';
+        gameActive = true;
+    }
+
+    window.onload = () => {
+        gameLoop();
+    };
+</script>
+</body>
+</html>
